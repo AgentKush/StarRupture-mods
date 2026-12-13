@@ -31,6 +31,7 @@ return {
     collectTokens    = true,   -- corporation reputation tokens
 
     -- Aura Kill (the panel's Aura Kill tab): damage creatures near you.
+    showKillTab    = false,  -- in development (doesn't hurt creatures yet): true shows its tab
     killEnabled    = false,  -- off until you switch it on
     killMeters     = 20,     -- kill range in metres (2 to 60)
     killDamage     = 50,     -- damage per hit (10 to 2000)

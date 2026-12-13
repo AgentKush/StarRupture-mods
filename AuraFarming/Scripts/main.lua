@@ -23,7 +23,7 @@ Keys: F7 opens the settings panel. Ctrl+F7 turns the collect aura on and off.
 ]]
 
 local MOD = "AuraFarming"
-local VERSION = "0.8.0"
+local VERSION = "0.8.1"
 
 local function log(fmt, ...)
     print(string.format("[%s] " .. fmt .. "\n", MOD, ...))
@@ -46,7 +46,8 @@ local DEFAULTS = {
     collectDatapads = true, collectAudiologs = true, collectTokens = true,
     checkEveryMs = 250, rescanEveryMs = 3000, retryAfterMs = 1500, maxTries = 5,
     maxPerCheck = 8, logPickups = true,
-    killEnabled = false, killMeters = 20, killDamage = 50, killEveryMs = 500, killMaxTargets = 6,
+    showKillTab = false, killEnabled = false, killMeters = 20, killDamage = 50, killEveryMs = 500,
+    killMaxTargets = 6,
 }
 
 -- What the panel shows, in order. `key` is the setting; `label` the row's text; `slider`
@@ -93,13 +94,15 @@ local KILL_ITEMS = {
 local TABS = {
     { name = "COLLECT",    items = CATEGORIES,
       icon = "/Game/Chimera/UI/Buildings/BaseCore/T_baseDeconstrLootBox_Icon.T_baseDeconstrLootBox_Icon" },
-    { name = "AURA KILL",  items = KILL_ITEMS,
-      icon = "/Game/Chimera/UI/PlayerProgression/Textures/SR_skillCombatIcon_512x512.SR_skillCombatIcon_512x512" },
 }
+-- Aura Kill is in development (it doesn't hurt creatures yet), so its tab is hidden unless
+-- config.lua sets showKillTab = true.
+local KILL_TAB = { name = "AURA KILL", items = KILL_ITEMS,
+    icon = "/Game/Chimera/UI/PlayerProgression/Textures/SR_skillCombatIcon_512x512.SR_skillCombatIcon_512x512" }
 
 -- Every setting the panel owns, with its type.
 local PANEL_KEYS = {}
-for _, tab in ipairs(TABS) do
+for _, tab in ipairs({ TABS[1], KILL_TAB }) do
     for _, item in ipairs(tab.items) do
         if item.key then PANEL_KEYS[item.key] = item end
     end
@@ -178,6 +181,7 @@ end
 local function radiusUU() return cfg.radiusMeters * 100 end -- Unreal units are centimetres
 
 loadConfig()
+if cfg.showKillTab then TABS[#TABS + 1] = KILL_TAB end
 
 -- Game classes ---------------------------------------------------------------
 
@@ -1006,7 +1010,7 @@ local function enemyHealth(a)
 end
 
 local function killPass(pc, pawn)
-    if not cfg.killEnabled or not pawn then return end
+    if not cfg.showKillTab or not cfg.killEnabled or not pawn then return end
     local t = nowMs()
     if t - lastKillHit < cfg.killEveryMs then return end
     lastKillHit = t

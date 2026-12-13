@@ -427,7 +427,7 @@ function Panel.build(title, tabs, state, pc)
     pcall(function() switcher:SetActiveWidgetIndex(0) end)
 
     local hint = list:AddChildToVerticalBox(text(
-        "F7 closes.  PgUp/PgDn: tabs.  Arrow keys: up/down pick, left/right change.",
+        (#tabs > 1 and "F7 closes.  PgUp/PgDn: tabs.  " or "F7 closes.  ") .. "Arrow keys: up/down pick, left/right change.",
         12, "small", false, HINT_COLOUR))
     hint:SetPadding(pad(8, 10, 0, 0))
 
