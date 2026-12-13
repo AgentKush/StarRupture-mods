@@ -49,7 +49,14 @@ Other routes seen: `ServerStartInteractWithInstance(UInstancedStaticMeshComponen
   skip when `bWasPlayed`) have the same custom reach; collecting them worked (user, 2026-12-13).
 - Meteorite chunks (`ACrStandaloneMeteOreChunk`, an `ACrOreActor`) are mined, not interacted with.
   The aura calls the pawn's `GetMiningComponent():BP_MineResourceRequestForActor(actor, false, None)`
-  each pass until `bIsPermanentlyGathered` (v0.3.1, untested).
+  each pass until `bIsPermanentlyGathered` (v0.3.1). Works (user, 2026-12-13), but not while a heat
+  wave is on: chunks near the player took 140+ requests during the wave and mined once it ended.
+  `IsMineableChunk()` still reads true during the wave, so the aura can't tell in advance.
+- Big meteorites (`ACrMeteOreActor`, `BP_Small/Medium/TipMeteOre`) give ore through weak spots:
+  `WeakSpotsDataContainer.Items[]` (`FCrWeakSpotRuntimeData`: `Name` = socket, `CurrentMiningHealth`).
+  The aura asks `BP_MineResourceRequestForActor(actor, true, spotName)` for a spot with health left
+  (v0.3.2). Items read fine from Lua; whether the ore arrives is not yet confirmed.
+- Ignatium is the heat-wave drop: `BP_FireWaveMeteOreChunk` (a standalone chunk), mined like the others.
 
 ## Panel
 - UMG `UserWidget` is abstract (class flags 0x00a810a1): `StaticConstructObject` on it is a fatal
@@ -60,5 +67,5 @@ Other routes seen: `ServerStartInteractWithInstance(UInstancedStaticMeshComponen
 
 ## Open questions
 - Crops: none seen yet in this save.
-- Drones, rubble, wrecked buildings, meteorite chunks, Ignatium: untested.
+- Drones and big meteorites' ore: unconfirmed. Rubble, wrecked buildings, chunks and Ignatium work.
 - Remote server (playing as client): the reach change does not reach the server.

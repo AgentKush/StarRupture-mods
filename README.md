@@ -1,7 +1,8 @@
-# Aura Collect — StarRupture
+# Aura Farming — StarRupture
 
 Walk past loot and it's collected for you: plants, monster drops, intel, chests and more, from
-as near or as far as you set. A UE4SS Lua mod for StarRupture (tested on build CL-131596, UE 5.6).
+as near or as far as you set. A kill aura is in development. A UE4SS
+Lua mod for StarRupture (tested on build CL-131596, UE 5.6). Formerly called Aura Collect.
 
 It asks the game to interact with each thing near you, the same request your interact key
 sends, so the game itself fills your inventory, plays its sounds and checks the request.
@@ -14,10 +15,10 @@ Each group can be switched on or off in the panel.
 |---|---|---|
 | Plants, eggs and fruit | Hydrobulb, Polifruit, Fox Egg, Sulheart, ... | ✅ |
 | Crops | farmed crops when ready | not yet |
-| Items and ore on the floor | monster drops, your death bag, items on the ground, meteorite chunks (mined for you) | monster drops ✅, the rest not yet |
+| Items and ore on the floor | monster drops, your death bag, items on the ground, meteorite chunks, Ignatium and quartz (mined for you), big meteorites (their weak spots mined for you) | monster drops, items on the ground, chunks, Ignatium ✅; death bag and big meteorites not yet |
 | Intel | datapads and audio logs you haven't read, reputation tokens | ✅ |
-| Crashed drones | drones out in the world | not yet |
-| Chests, rubble, wrecked buildings | world chests, abandoned storage, rubble piles, destroyed machines | chests ✅, the rest not yet |
+| Crashed drones | drones out in the world | ✅ |
+| Chests, rubble, wrecked buildings | world chests, abandoned storage, rubble piles, destroyed machines | ✅ |
 | Dead bodies | bodies with loot (off by default) | ✅ |
 
 Chests, drones and bodies are emptied straight into your inventory with no loot window. Only
@@ -25,6 +26,18 @@ world containers are touched: storage and machines you build are a different cla
 never included, and items you drop yourself are left where you drop them.
 
 Nearest things go first, up to 8 every quarter second.
+
+Mining only works with the **mining tool in hand**: the game takes the mining strength from
+what you hold, and ignores mining from anything else.
+
+## Aura Kill (in development: doesn't hurt creatures yet)
+The panel's **Aura Kill** tab (the second icon in the window's left edge) switches on a kill
+aura (off by default) for creatures inside its range (2 m to 60 m), nearest first, every half
+second. It finds them, but none of the ways tried so far has hurt one: the engine's ordinary
+damage call, the game's health and damage effects, and its AI hit call. These creatures keep
+their real health outside the character the mod can reach. The current version tries the
+game's own ways in turn, judges each by the damage the game says the creature took, and logs
+which works. What they drop is picked up by the Collect tab's **Monster drops**.
 
 ## Requirements
 - [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS/releases) **v4.0.0** or newer, installed into
@@ -43,20 +56,24 @@ Nearest things go first, up to 8 every quarter second.
   The pattern is for build CL-131596; a game update can move it.
 
 ## Install
-Copy the `AuraCollect` folder into `StarRupture\Binaries\Win64\ue4ss\Mods\`. It turns itself
+Copy the `AuraFarming` folder into `StarRupture\Binaries\Win64\ue4ss\Mods\`. It turns itself
 on (`enabled.txt`). Or run `Tools\Deploy.ps1` (pass `-Game "<your StarRupture folder>"` if it
 isn't in `E:\SteamLibrary\steamapps\common\StarRupture`).
 
 ## Use
-- **F7** opens the panel: a checkbox per group, **Aura on**, and a range slider from 2 m to
-  150 m. Click with the mouse, or use the arrow keys (up/down to pick, left/right to change).
-  F7 again closes it and saves your choices to `AuraCollect\settings.txt`.
-- **Ctrl+F7** turns the aura on and off without opening the panel.
-- Defaults and timings are in `AuraCollect\Scripts\config.lua`; `settings.txt` wins over it
+- **F7** opens the panel, with two tabs. **Collect**: **Aura on**, a range slider from 2 m to
+  150 m and a checkbox per group. **Aura Kill**: the kill aura's switch, range and damage.
+  Click with the mouse, or use the keys: PgUp/PgDn switch tabs, up/down pick a row,
+  left/right change it. F7 again closes it and saves your choices to `AuraFarming\settings.txt`.
+- **Ctrl+F7** turns the collect aura on and off without opening the panel.
+- Defaults and timings are in `AuraFarming\Scripts\config.lua`; `settings.txt` wins over it
   (delete it to go back to the defaults).
 
+Meteorites can't be mined while a heat wave is on; the aura picks them up once it ends.
+
 The game only loads things within a certain distance of you, so a very large range may
-collect no more than a moderate one.
+collect no more than a moderate one. Measured: plants load out to about 140 m; chests, rubble,
+wrecks, drones and bodies only within about 45 m, so those are collected from no further.
 
 ## Multiplayer
 The long reach works in single player and when you host. On someone else's server their game
