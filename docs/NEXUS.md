@@ -70,6 +70,15 @@ end
 function OnMatchFound(MatchAddress) return MatchAddress end[/code]
 The pattern is for build CL-131596; a game update can move it.
 
+[size=4][b]Using AlienX's Mod Loader too[/b][/size]
+UE4SS and [url=https://www.nexusmods.com/starrupture/mods/89]AlienX's Mod Loader[/url] both start through their own [i]dwmapi.dll[/i], so only one of them can sit in [i]Binaries\Win64[/i]. The Mod Loader can start UE4SS for you:
+[list=1]
+[*]Keep the Mod Loader's [i]dwmapi.dll[/i]. Don't copy UE4SS's [i]dwmapi.dll[/i] over it.
+[*]Put UE4SS's [i]ue4ss[/i] folder in [i]StarRupture\Binaries\Win64[/i] as normal, with this mod in [i]ue4ss\Mods\AuraFarming[/i].
+[*]Open [i]Binaries\Win64\ModLoader\modloader.ini[/i] and under [i][UE4SS][/i] set [i]Enabled=1[/i] ([i]Path=ue4ss\ue4ss.dll[/i] is the default).
+[*]Start the game. The Mod Loader starts UE4SS once the engine is up.
+[/list]
+
 [size=4][b]Uninstall[/b][/size]
 Delete [i]ue4ss\Mods\AuraFarming[/i].
 
