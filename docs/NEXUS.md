@@ -78,6 +78,7 @@ UE4SS and [url=https://www.nexusmods.com/starrupture/mods/89]AlienX's Mod Loader
 [*]Open [i]Binaries\Win64\ModLoader\modloader.ini[/i] and under [i][UE4SS][/i] set [i]Enabled=1[/i] ([i]Path=ue4ss\ue4ss.dll[/i] is the default).
 [*]Start the game. The Mod Loader starts UE4SS once the engine is up.
 [/list]
+With the Mod Loader, UE4SS 4.0.0 itself closes the game the first time a mod makes text (here: pressing F7), because it misreads the Mod Loader's hooks ([url=https://github.com/UE4SS-RE/RE-UE4SS/issues/1511]UE4SS issue #1511[/url]). UE4SS has fixed it: until their next release, take [i]ue4ss\UE4SS.dll[/i] from the [url=https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/experimental-latest]experimental build[/url] (v4.0.0-40 or newer) and keep everything else.
 
 [size=4][b]Uninstall[/b][/size]
 Delete [i]ue4ss\Mods\AuraFarming[/i].
