@@ -48,8 +48,15 @@ return {
     retryAfterMs = 1500,
 
     -- Give up on a chest, drone, drop or datapad after this many refusals (it is probably empty).
-    -- Plants are never given up on: the game says when they are picked.
+    -- Plants are never given up on: the game says when they are picked. One the game keeps
+    -- refusing this many times waits plantParkMs before it is asked again.
     maxTries = 5,
+    plantParkMs = 120000,
+
+    -- If the rock being mined hasn't changed for mineStallMs (no mining tool in hand, or a heat
+    -- wave), all mining pauses for minePauseMs, doubling for each stall in a row (up to 8x).
+    mineStallMs = 30000,
+    minePauseMs = 60000,
 
     -- Most pickups to request per check, so a big pile doesn't hitch the game.
     maxPerCheck = 8,

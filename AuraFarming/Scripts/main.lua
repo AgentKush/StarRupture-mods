@@ -23,7 +23,7 @@ Keys: F7 opens the settings panel. Ctrl+F7 turns the collect aura on and off.
 ]]
 
 local MOD = "AuraFarming"
-local VERSION = "0.8.1"
+local VERSION = "0.8.2"
 
 local function log(fmt, ...)
     print(string.format("[%s] " .. fmt .. "\n", MOD, ...))
@@ -45,6 +45,7 @@ local DEFAULTS = {
     collectBodies = false,
     collectDatapads = true, collectAudiologs = true, collectTokens = true,
     checkEveryMs = 250, rescanEveryMs = 3000, retryAfterMs = 1500, maxTries = 5,
+    mineStallMs = 30000, minePauseMs = 60000, plantParkMs = 120000,
     maxPerCheck = 8, logPickups = true,
     showKillTab = false, killEnabled = false, killMeters = 20, killDamage = 50, killEveryMs = 500,
     killMaxTargets = 6,
@@ -566,7 +567,32 @@ local lastAsked = {}    -- addr -> time last requested
 local tries = {}        -- addr -> requests sent so far
 local prepared = {}     -- addr -> reach (cm) it was prepared for
 local gaveUp = {}       -- addr -> true once maxTries is reached
+local parkedUntil = {}  -- addr -> time a refused plant or crop may be asked for again
 local lastRescan = -math.huge
+
+-- Mining stalls. Without the mining tool in hand the game keeps no mining job (measured
+-- 2026-12-13), so requests do nothing; during a heat wave they do nothing either. Because only
+-- the nearest rock is mined, one rock that never changes used to block every other rock and
+-- was asked for forever (5,600 requests on one chunk, 2026-12-18). Now: if the rock being
+-- mined shows no change for mineStallMs, all mining pauses for minePauseMs, then tries again.
+-- The change is read from values the aura already reads: a chunk's OreData.CurrentResourceCount,
+-- a big meteorite's weak spots' CurrentMiningHealth.
+local mineWatch = nil      -- { addr, value, since } for the rock being mined
+local warnedProgress = false
+local mineStalls = 0       -- stalls in a row, for the growing pause
+local minePausedUntil = -math.huge
+local function mineProgress(actor, kind)
+    local ok, v = pcall(function()
+        if kind == "chunk" then return actor.OreData.CurrentResourceCount end
+        local sum = 0
+        actor.WeakSpotsDataContainer.Items:ForEach(function(_, elem)
+            sum = sum + elem:get().CurrentMiningHealth
+        end)
+        return sum
+    end)
+    if ok and type(v) == "number" then return v end
+    return nil
+end
 
 -- Raise the target's reach to the aura radius; foundables also take all without the loot
 -- window. Properties a class lacks are skipped (pcall per property).
@@ -732,7 +758,7 @@ local function rescan(world)
     end
     local alive = {}
     for _, c in ipairs(candidates) do alive[c.addr] = true end
-    for _, t in ipairs({ lastAsked, tries, prepared, gaveUp }) do
+    for _, t in ipairs({ lastAsked, tries, prepared, gaveUp, parkedUntil }) do
         for addr in pairs(t) do if not alive[addr] then t[addr] = nil end end
     end
 end
@@ -759,14 +785,19 @@ local function auraPass(pc, pawn)
     for _, c in ipairs(candidates) do
         local a = c.actor
         local wait = cfg.retryAfterMs * (2 ^ math.min(tries[c.addr] or 0, 3)) -- 1x,2x,4x,8x
-        if c.kind == "chunk" or c.kind == "meteor" then wait = 0 end -- mining is a request per pass
-        if not gaveUp[c.addr] and valid(a) and t - (lastAsked[c.addr] or -math.huge) >= wait then
+        local mining = c.kind == "chunk" or c.kind == "meteor"
+        if mining then wait = 0 end -- mining is a request per pass
+        if not gaveUp[c.addr] and not (mining and t < minePausedUntil)
+            and t >= (parkedUntil[c.addr] or -math.huge)
+            and valid(a) and t - (lastAsked[c.addr] or -math.huge) >= wait then
             local x, y, z = location(a)
             if x then
                 local dx, dy, dz = x - px, y - py, z - pz
                 local d2 = dx * dx + dy * dy + dz * dz
                 if d2 <= radiusSq and isReady(a, c.kind) then
                     inRange[#inRange + 1] = { c = c, d2 = d2 }
+                elseif d2 <= radiusSq and (c.kind == "plant" or c.kind == "crop") then
+                    tries[c.addr] = nil -- picked: when it regrows, its count starts again
                 end
             end
         end
@@ -811,7 +842,37 @@ local function auraPass(pc, pawn)
             log("asked for %s (%s, %.1f m, try %d)", displayName(a), c.kind,
                 math.sqrt(inRange[i].d2) / 100, tries[c.addr])
         end
-        if not SELF_REPORTING[c.kind] and tries[c.addr] >= cfg.maxTries then
+        if ok and (c.kind == "chunk" or c.kind == "meteor") then
+            local v = mineProgress(a, c.kind)
+            if v == nil then
+                if not warnedProgress then
+                    warnedProgress = true
+                    log("can't read a %s's ore left, so mining stalls aren't detected for it", c.kind)
+                end
+            elseif not mineWatch or mineWatch.addr ~= c.addr or v ~= mineWatch.value then
+                if mineWatch and mineWatch.addr == c.addr then mineStalls = 0 end -- it moved: mining works
+                mineWatch = { addr = c.addr, value = v, since = t }
+            elseif t - mineWatch.since >= cfg.mineStallMs then
+                -- Each stall in a row doubles the pause (1x, 2x, 4x, 8x).
+                local pause = cfg.minePauseMs * (2 ^ math.min(mineStalls, 3))
+                mineStalls = mineStalls + 1
+                minePausedUntil = t + pause
+                mineWatch = nil
+                log("mining paused for %d s: %s (%s, %.1f m) hasn't changed in %d s. Is the mining tool in hand?",
+                    math.floor(pause / 1000), displayName(a), c.kind, math.sqrt(inRange[i].d2) / 100,
+                    math.floor(cfg.mineStallMs / 1000))
+            end
+        end
+        if (c.kind == "plant" or c.kind == "crop") and tries[c.addr] >= cfg.maxTries then
+            -- Never given up for good (they regrow, and the game says when they're picked), but
+            -- one the game keeps refusing waits plantParkMs instead of being asked every 12 s.
+            parkedUntil[c.addr] = t + cfg.plantParkMs
+            tries[c.addr] = 0
+            if cfg.logPickups then
+                log("%s (%s, %.1f m) refused %d times; trying again in %d s", displayName(a), c.kind,
+                    math.sqrt(inRange[i].d2) / 100, cfg.maxTries, math.floor(cfg.plantParkMs / 1000))
+            end
+        elseif not SELF_REPORTING[c.kind] and tries[c.addr] >= cfg.maxTries then
             gaveUp[c.addr] = true
             if cfg.logPickups then log("gave up on %s (%s) after %d tries", displayName(a), c.kind, tries[c.addr]) end
         end

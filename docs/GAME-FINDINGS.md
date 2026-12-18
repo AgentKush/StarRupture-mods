@@ -58,6 +58,23 @@ Other routes seen: `ServerStartInteractWithInstance(UInstancedStaticMeshComponen
   (v0.3.2). Items read fine from Lua; whether the ore arrives is not yet confirmed.
 - Ignatium is the heat-wave drop: `BP_FireWaveMeteOreChunk` (a standalone chunk), mined like the others.
 
+## Endless requests (v0.8.2, 2026-12-18)
+- Measured in UE4SS.log over 23 min, player idle at base, range 150 m, mining tool NOT in hand:
+  one helium chunk at 70.9 m got 5,600+ mining requests and never changed. Only the nearest rock
+  is mined, so that one rock blocked the other 31. Matches the 2026-12-13 measurement that the
+  game keeps no mining job without the tool.
+- Eight fox eggs (`BP_Gatherable_FoxEgg_C`) at 143-148 m were refused 129+ times each, while every
+  other plant that session (Hydrobulb at 52-63 m, Polifruit up to 149.5 m) was taken on the first
+  ask. So distance is not the cause; why the game refuses the eggs is unknown.
+- v0.8.2: if the rock being mined shows no change (`OreData.CurrentResourceCount`, or the weak
+  spots' `CurrentMiningHealth`) for 30 s, all mining pauses 60 s, doubling per stall in a row up
+  to 8 min. A plant or crop refused 5 times waits 2 min. Offline (mocked game, 10 min): stuck rock
+  2,400 -> 484 requests; with progress, two rocks mined out with no pause.
+- In game (18:16, same save): the mining tool was in hand ~4 s after the reload; the stuck chunk
+  finished in ~5 s, then 20 more rocks out to 147.7 m each finished in 0.5-1 s, with no false
+  pause. All eight fox eggs parked after 5 refusals. The no-tool pause itself was not observed
+  (no 30 s without the tool); only the offline test covers it.
+
 ## Panel
 - UMG `UserWidget` is abstract (class flags 0x00a810a1): `StaticConstructObject` on it is a fatal
   assert. `/Script/CommonUI.CommonUserWidget` (0x00a810a0) is concrete. Flags read from
