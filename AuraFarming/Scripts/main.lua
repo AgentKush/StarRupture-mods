@@ -23,7 +23,7 @@ Keys: F7 opens the settings panel. Ctrl+F7 turns the collect aura on and off.
 ]]
 
 local MOD = "AuraFarming"
-local VERSION = "0.8.2"
+local VERSION = "0.9.0"
 
 local function log(fmt, ...)
     print(string.format("[%s] " .. fmt .. "\n", MOD, ...))
@@ -31,7 +31,7 @@ end
 
 local Panel = require("panel")
 local directMine
-local FOUNDABLE_KINDS, pickAllFrom, componentsOf
+local FOUNDABLE_KINDS, componentsOf
 
 -- Settings ---------------------------------------------------------------------
 
@@ -314,12 +314,32 @@ function isQuartz(actor)
     return quartzCache[key]
 end
 
+-- Calls fn(item) for each weak spot. Returns false when the list can't be read: once
+-- (2026-12-20) Items came back as a TrivialObject with no ForEach, as a new area streamed in.
+-- The cause is unknown, so each unreadable meteor is logged once with what was read.
+local warnedSpots = {}
+local function eachWeakSpot(actor, fn)
+    local okV, valid = pcall(function() return actor:IsValid() end)
+    if not okV or not valid then return false end
+    local items = nil
+    local ok, err = pcall(function()
+        items = actor.WeakSpotsDataContainer.Items
+        items:ForEach(function(_, elem) fn(elem:get()) end)
+    end)
+    if ok then return true end
+    local okN, name = pcall(function() return actor:GetFullName() end)
+    name = okN and name or "?"
+    if not warnedSpots[name] then
+        warnedSpots[name] = true
+        log("weak spots unreadable on %s: Items = %s; %s", name, tostring(items), tostring(err))
+    end
+    return false
+end
+
 local function liveWeakSpot(actor)
     local found = nil
-    actor.WeakSpotsDataContainer.Items:ForEach(function(_, elem)
-        if found then return end
-        local item = elem:get()
-        if item.CurrentMiningHealth > 0 then found = item.Name end
+    eachWeakSpot(actor, function(item)
+        if not found and item.CurrentMiningHealth > 0 then found = item.Name end
     end)
     return found
 end
@@ -443,32 +463,14 @@ local function mineWeakSpot(pawn, actor)
     boostJob(comp, actor, true, spot)
 end
 
--- Foundables (chests, bodies, drones, ...): the interact key's automatic take-all
--- (ACrStorageAsBuilding -> ACrPlayerControllerBase::PickAllFromStorage) never calls
--- USharedQuestItemsFunctionLibrary::AddItemToSharedQuestList, so blueprints and story items
--- taken that way aren't registered until moved again by hand. The loot window's Take All
--- uses the player's UCrInventoryComponent:ServerPickAllFrom, which does: call that.
+-- Foundables (chests, bodies, drones, ...) are emptied by the interact key's take-all
+-- (ACrPlayerControllerBase::PickAllFromStorage): it merges stacks and keeps every item, but puts
+-- blueprints in the inventory, where the Recipe Station doesn't see them; fileBlueprints (by
+-- auraPass) moves those to Story Items. The loot window's Take All (UCrInventoryComponent::
+-- PickAllFrom) is not used: it adds each entry as a new slot and destroys entries after the first
+-- quest item, and UE4SS 4.0.0 can't build its argument from Lua (docs/GAME-FINDINGS.md).
 FOUNDABLE_KINDS = { chest = true, rubble = true, wreck = true, drone = true, body = true,
     token = true, loot = true, deathbag = true }
-local warnedPick = false
-local pickInfo = ""
-pickAllFrom = function(pawn, actor)
-    local ok, err = pcall(function()
-        -- Reading actor.Storage gives a value UE4SS won't pass on as a UObject; looking the
-        -- component up by class returns a proper one.
-        local storageClass = StaticFindObject("/Script/Chimera.CrBuildingItemStorageComponent")
-        local storage = componentsOf(actor, storageClass)[1]
-        if not storage then error("no storage component") end
-        local okT, ty = pcall(function() return storage:type() end)
-        local okN, nm = pcall(function() return storage:GetFullName() end)
-        pickInfo = string.format("component type=%s name=%s", tostring(okT and ty), tostring(okN and nm))
-        pawn.InventoryComponent:ServerPickAllFrom({ ComponentClass = storageClass, Component = storage })
-    end)
-    if not ok and not warnedPick then
-        warnedPick = true
-        log("can't use the loot window's Take All (%s); %s", tostring(err):match("^[^\n]*\n?[^\n]*") or "", tostring(pickInfo))
-    end
-end
 
 -- Every component of a class on an actor. UE4SS hands the returned array back in different
 -- shapes (a TArray with ForEach, or a plain Lua table), so accept either; the first failure is
@@ -585,9 +587,9 @@ local function mineProgress(actor, kind)
     local ok, v = pcall(function()
         if kind == "chunk" then return actor.OreData.CurrentResourceCount end
         local sum = 0
-        actor.WeakSpotsDataContainer.Items:ForEach(function(_, elem)
-            sum = sum + elem:get().CurrentMiningHealth
-        end)
+        if not eachWeakSpot(actor, function(item) sum = sum + item.CurrentMiningHealth end) then
+            return nil
+        end
         return sum
     end)
     if ok and type(v) == "number" then return v end
@@ -765,9 +767,67 @@ end
 
 -- One aura pass ----------------------------------------------------------------
 
+-- Blueprints to Story Items (0.9.0). The Recipe Station takes a blueprint only from the Story
+-- Items list (owner's test, 2026-12-25), but the interact key's take-all puts it in the inventory.
+-- Moving one out of a container by hand (UCrInventoryComponent::AddItemFromStorage, rva 0x76041B0)
+-- does RemoveItem + USharedQuestItemsFunctionLibrary::AddItemToSharedQuestList for any
+-- UCrQuestItemDataBase item instead of adding it. After the aura has emptied a container this does
+-- the same for blueprints that landed in the inventory: BP_RemoveItem (UAuItemsComponent::RemoveItem,
+-- which matches the slot's exact item-data object), then counts again with BP_GetItemClassAmount,
+-- and files on Story Items only as many as really left the inventory (one call per item: the list
+-- keeps a count). If the remove didn't take, nothing is filed and that type is left alone.
+-- Only blueprint types (name ends "Blueprint_C"); key cards already reach Story Items by interact.
+local blueprintTypes = nil   -- { {cls=, cdo=, name=} } quest-item blueprint classes, scanned once
+local skipType = {}          -- name -> true: a remove that didn't take, never retried
+local lastContainerAsk = -math.huge
+local function scanBlueprintTypes()
+    blueprintTypes = {}
+    local questClass = StaticFindObject("/Script/Chimera.CrQuestItemDataBase")
+    if not valid(questClass) then return end
+    ForEachUObject(function(obj)
+        local okN, full = pcall(function() return obj:GetFullName() end)
+        if not okN or not full or not full:find("^BlueprintGeneratedClass ") then return end
+        if not full:find("Blueprint_C$") then return end
+        local okQ, cdo = pcall(function()
+            local d = obj:GetCDO()
+            if valid(d) and d:IsA(questClass) then return d end
+        end)
+        if okQ and cdo then
+            blueprintTypes[#blueprintTypes + 1] = { cls = obj, cdo = cdo, name = full:match("([^%.]+)$") }
+        end
+    end)
+end
+local function fileBlueprints(pc, pawn)
+    if not blueprintTypes then scanBlueprintTypes() end
+    local lib = StaticFindObject("/Script/Chimera.Default__SharedQuestItemsFunctionLibrary")
+    local inv = pawn.InventoryComponent
+    if not valid(lib) or not valid(inv) then return end
+    for _, b in ipairs(blueprintTypes) do
+        if not skipType[b.name] and valid(b.cls) and valid(b.cdo) then
+            local okC, n = pcall(function() return inv:BP_GetItemClassAmount(b.cls) end)
+            if okC and type(n) == "number" and n > 0 then
+                pcall(function() inv:BP_RemoveItem(b.cdo, n) end)
+                local okA, left = pcall(function() return inv:BP_GetItemClassAmount(b.cls) end)
+                local moved = (okA and type(left) == "number") and (n - left) or 0
+                for _ = 1, moved do
+                    pcall(function() lib:AddItemToSharedQuestList(pc, b.cls) end)
+                end
+                if moved <= 0 then
+                    skipType[b.name] = true
+                    log("couldn't move %s to Story Items; it stays in the inventory", b.name)
+                end
+            end
+        end
+    end
+end
+
 local function auraPass(pc, pawn)
     if not cfg.enabled or not pawn then return end
     local t = nowMs()
+    if t - lastContainerAsk < 15000 then
+        local okF, errF = pcall(fileBlueprints, pc, pawn)
+        if not okF then log("blueprint filing failed: %s", tostring(errF)) ; lastContainerAsk = -math.huge end
+    end
     if t - lastRescan >= cfg.rescanEveryMs then
         lastRescan = t
         local okW, world = pcall(function() return pc:GetWorld() end)
@@ -825,11 +885,10 @@ local function auraPass(pc, pawn)
         elseif c.kind == "meteor" then
             ok, err = pcall(mineWeakSpot, pawn, a)
         elseif FOUNDABLE_KINDS[c.kind] then
-            -- Take the contents the way the loot window's Take All does first (it registers
-            -- story and quest items, which the interact path's take-all skips), then interact
-            -- too: an emptied container refuses, a missed one is still taken.
-            pickAllFrom(pawn, a)
+            -- The interact key's take-all collects; fileBlueprints moves any blueprint it put in the
+            -- inventory to Story Items over the next passes.
             ok, err = pcall(function() pc:ServerStartInteractWithActor(a) end)
+            lastContainerAsk = t
         else
             if c.kind == "plant" or c.kind == "crop" then muteGather(a, t) end
             ok, err = pcall(function() pc:ServerStartInteractWithActor(a) end)

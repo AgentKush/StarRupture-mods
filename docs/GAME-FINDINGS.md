@@ -86,3 +86,29 @@ Other routes seen: `ServerStartInteractWithInstance(UInstancedStaticMeshComponen
 - Crops: none seen yet in this save.
 - Drones and big meteorites' ore: unconfirmed. Rubble, wrecked buildings, chunks and Ignatium work.
 - Remote server (playing as client): the reach change does not reach the server.
+
+## Weak-spot read failure (v0.8.3, 2026-12-20)
+Once, as a new area streamed in, a big meteorite's `WeakSpotsDataContainer.Items` came back as a
+`TrivialObject` with no `ForEach` ("attempt to call a TrivialObject value"). Which meteor, and why, is
+unknown: the old warning was logged once per kind and named no actor, so later failures were silent.
+v0.8.3 reads weak spots through one guarded helper: an invalid (unloaded) meteor is skipped quietly; any
+other failure skips that meteor and logs its full name, what `Items` read as and the error, once per meteor.
+
+## Blueprints and the Story Items list (Aura Farming 0.8.4-0.8.9, 2026-12-25)
+
+- The Recipe Station accepts a blueprint only from the Story Items page, not from the inventory (owner's test).
+- `UCrInventoryComponent::PickAllFrom` (rva 0x7626820, the loot window's Take All) is the only path seen that sends items there
+  (`AddItemToSharedQuestList`), but it adds every other entry with `UAuItemsComponent::AddItem` (one new slot each: nothing stacks),
+  and it leaves its loop at the first entry whose `ItemData` loads as a `UCrQuestItemDataBase`, after `RemoveAll` has emptied the
+  container: later entries are destroyed. Calling it natively (afnative.dll, 0.8.7) worked, and stacking broke in game. Off since 0.8.8.
+- UE4SS 4.0.0 can't build `FCrMassComponentReplicationHelper` from Lua: `convert_lua_table_to_struct` reads fields after a
+  class/object field from the wrong stack slot, and a single-field write of `Component` was refused too.
+- UE4SS 4.0.0 crash: `GetFName()` on an object wrapper that points at nothing reads address 0x18 (UObjectBase GetFName ->
+  construct_fname; symbolized with D:\Claude\scratch\ue4ss\release\zDEV\ue4ss\UE4SS.pdb). pcall can't catch it: check `IsValid()` first.
+  An entry read from `GetSharedQuestItems` did this (12:13 crash).
+- **What works (0.9.0, confirmed in game 2026-12-25):** the interact key's take-all collects (stacks merge), then for each
+  quest-item blueprint class (name ends `Blueprint_C`, CDO IsA `UCrQuestItemDataBase`; 33 loaded) in the inventory:
+  `UCrInventoryComponent:BP_RemoveItem(classCDO, n)` (UAuItemsComponent::RemoveItem matches the slot's item-data object; the CDO
+  matched), recount with `BP_GetItemClassAmount`, then `Default__SharedQuestItemsFunctionLibrary:AddItemToSharedQuestList(pc, class)`
+  once per item that left. The blueprint showed under Story Items. This mirrors `UCrInventoryComponent::AddItemFromStorage`
+  (rva 0x76041B0), the hand move out of a container.
